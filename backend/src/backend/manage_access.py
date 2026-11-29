@@ -1,9 +1,9 @@
 """Enable or revoke access for a user or one of their memberships.
 
 Examples:
-    uv run python -m backend.manage_access user --user alice@example.com --inactive
-    uv run python -m backend.manage_access organization --user 12 --organization-id 4 --inactive
-    uv run python -m backend.manage_access project --user 12 --project-id 9 --inactive
+    uv run python -m backend.manage_access user --user "<cognito-sub>" --inactive
+    uv run python -m backend.manage_access organization --user "<cognito-sub>" --organization-id 4 --inactive
+    uv run python -m backend.manage_access project --user "<cognito-sub>" --project-id 9 --inactive
 """
 
 import argparse
@@ -11,7 +11,7 @@ import os
 from pathlib import Path
 
 from dotenv import load_dotenv
-from sqlalchemy import create_engine, or_
+from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from backend.models import OrganizationMembership, Project, ProjectMembership, User
@@ -34,20 +34,20 @@ def parse_args() -> argparse.Namespace:
     commands = parser.add_subparsers(dest="scope", required=True)
 
     user_parser = commands.add_parser("user", help="revoke or restore all access for a user")
-    user_parser.add_argument("--user", required=True, help="user ID, Cognito subject, email, or username")
+    user_parser.add_argument("--user", required=True, help="local user ID or Cognito subject")
     add_status_flags(user_parser)
 
     organization_parser = commands.add_parser(
         "organization", help="revoke or restore a user's organization membership"
     )
-    organization_parser.add_argument("--user", required=True, help="user ID, Cognito subject, email, or username")
+    organization_parser.add_argument("--user", required=True, help="local user ID or Cognito subject")
     organization_parser.add_argument("--organization-id", required=True, type=int)
     add_status_flags(organization_parser)
 
     project_parser = commands.add_parser(
         "project", help="revoke or restore a user's project membership"
     )
-    project_parser.add_argument("--user", required=True, help="user ID, Cognito subject, email, or username")
+    project_parser.add_argument("--user", required=True, help="local user ID or Cognito subject")
     project_parser.add_argument("--project-id", required=True, type=int)
     add_status_flags(project_parser)
 
@@ -66,13 +66,7 @@ def find_user(db: Session, identifier: str) -> User:
         user = query.filter(User.id == int(identifier)).one_or_none()
         if user is not None:
             return user
-    user = query.filter(
-        or_(
-            User.sub_id == identifier,
-            User.email_address == identifier,
-            User.username == identifier,
-        )
-    ).one_or_none()
+    user = query.filter(User.sub_id == identifier).one_or_none()
     if user is None:
         raise ValueError(f"No user matched {identifier!r}")
     return user

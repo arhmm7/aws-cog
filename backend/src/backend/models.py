@@ -20,7 +20,7 @@ class User(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     sub_id: Mapped[str] = mapped_column(String, nullable=False, unique=True)
     username: Mapped[str | None] = mapped_column(String, nullable=True, unique=True)
-    email_address: Mapped[str | None] = mapped_column(String, nullable=True, unique=True)
+    email_address: Mapped[str | None] = mapped_column(String, nullable=True)
     name: Mapped[str | None] = mapped_column(String, nullable=True)
     active: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default=true()

@@ -1,6 +1,6 @@
 import * as oidc from "openid-client";
 import { NextRequest, NextResponse } from "next/server";
-import { COOKIE_OPTIONS, getCognitoClient, refreshTokenMaxAge } from "@/lib/cognito";
+import { appUrl, COOKIE_OPTIONS, getCognitoClient, refreshTokenMaxAge } from "@/lib/cognito";
 
 const clearTransaction = (response: NextResponse) => {
   for (const name of ["oidc_state", "oidc_nonce", "oidc_verifier", "oidc_return_to"]) {
@@ -26,7 +26,7 @@ export async function GET(request: NextRequest) {
       throw new Error("Cognito did not return all required tokens");
     }
 
-    const response = NextResponse.redirect(new URL(returnTo, request.url), { status: 303 });
+    const response = NextResponse.redirect(new URL(returnTo, appUrl()), { status: 303 });
     response.cookies.set("cognito_access", tokens.access_token, {
       ...COOKIE_OPTIONS, maxAge: tokens.expires_in ?? 3600,
     });
@@ -45,7 +45,7 @@ export async function GET(request: NextRequest) {
     return response;
   } catch (error) {
     console.error("Cognito callback failed", error);
-    const response = NextResponse.redirect(new URL("/?error=callback_failed", request.url), { status: 303 });
+    const response = NextResponse.redirect(new URL("/?error=callback_failed", appUrl()), { status: 303 });
     clearTransaction(response);
     response.headers.set("Cache-Control", "no-store");
     return response;

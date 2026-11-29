@@ -38,26 +38,26 @@ Fill in the Cognito and database values in both files as applicable.
 - `COGNITO_CLIENT_ID`: Cognito app client ID.
 - `COGNITO_REGION` and `COGNITO_USER_POOL_ID`, or set `COGNITO_ISSUER` directly.
 - `COGNITO_DOMAIN`: optional for API authentication; used to look up a signed-in user's profile.
-- `CORS_ORIGINS`: frontend origin, usually `http://localhost:3000` for local development.
+- `CORS_ORIGINS`: frontend origin, usually `http://127.0.0.1:3000` for local development.
 
 ### Frontend: `frontend/.env.local`
 
-- `APP_URL=http://localhost:3000`
+- `APP_URL=http://127.0.0.1:3000`
 - `NEXT_PUBLIC_API_URL=http://localhost:8000`
 - `COGNITO_CLIENT_ID` and `COGNITO_DOMAIN`.
 - `COGNITO_REGION` and `COGNITO_USER_POOL_ID`, or set `COGNITO_ISSUER` directly.
 - `COGNITO_CLIENT_SECRET` only if the Cognito app client uses a client secret.
 - `COGNITO_REFRESH_TOKEN_MAX_AGE_SECONDS` is optional; it defaults to 30 days.
 
-In the Cognito app client, configure the callback URL as `http://localhost:3000/api/auth/callback` and the sign-out URL as `http://localhost:3000/`. Enable the authorization code flow and the `openid`, `email`, and `profile` scopes.
+In the Cognito app client, configure the callback URL as `http://127.0.0.1:3000/api/auth/callback` and the sign-out URL as `http://127.0.0.1:3000/`. Enable the authorization code flow and the `openid`, `email`, and `profile` scopes.
 
 ## Authentication flow
 
 1. The frontend starts Cognito's authorization-code flow with PKCE through `/api/auth/login`.
 2. `/api/auth/callback` exchanges the authorization code and stores tokens in secure, HTTP-only cookies.
 3. The frontend requests an API access token from `/api/auth/token` and sends it to FastAPI as a Bearer token.
-4. FastAPI validates the token and matches its Cognito `sub` claim to the local user's `sub_id`.
-5. Active user, organization, and project records determine which dashboard data the API returns.
+4. FastAPI validates the token and matches its Cognito `sub` claim to the local user's `sub_id`. If no row has that subject, it creates a new user, even when another account has the same email address.
+5. Access comes only from memberships attached to that user's row; email and username are profile fields and do not link accounts or transfer memberships.
 
 ## Run locally
 
@@ -99,7 +99,7 @@ bun install
 bun run dev
 ```
 
-Open `http://localhost:3000`, sign in through Cognito, and go to the workspace dashboard.
+Open `http://127.0.0.1:3000`, sign in through Cognito, and go to the workspace dashboard.
 
 ## Docker Compose
 
@@ -117,7 +117,7 @@ Build and start the full stack in one command:
 docker compose up --build
 ```
 
-The app is available at `http://localhost:3000`, the API at `http://localhost:8000`, and PostgreSQL at `localhost:5432`. The database container uses `postgres` as its default username and password and `cognito_auth` as its default database for local development. Set `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `POSTGRES_DB` in an optional root `.env` file to change these defaults. Root `.env` files are ignored by Git. Compose overrides the backend's `DATABASE_URL` so containers connect to the `db` service.
+The app is available at `http://127.0.0.1:3000`, the API at `http://127.0.0.1:8000`, and PostgreSQL at `localhost:5432`. The database container uses `postgres` as its default username and password and `cognito_auth` as its default database for local development. Set `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `POSTGRES_DB` in an optional root `.env` file to change these defaults. Root `.env` files are ignored by Git. Compose overrides the backend's `DATABASE_URL` so containers connect to the `db` service.
 
 `NEXT_PUBLIC_API_URL` is embedded in the frontend image at build time and defaults to `http://localhost:8000`. To use another browser-accessible API address, set `NEXT_PUBLIC_API_URL` in the root `.env` before building.
 
@@ -200,22 +200,22 @@ The installed command alias is also available:
 uv run manage-access --help
 ```
 
-`--user` accepts a local user ID, Cognito subject, email address, or username. For organization and project commands, the corresponding ID is the database ID.
+`--user` accepts a local user ID or Cognito subject. Use the Cognito `sub` to identify an account; email addresses and usernames are profile fields and do not identify accounts or grant access. For organization and project commands, the corresponding ID is the database ID.
 
 ### Disable or restore a user
 
 Disabling a user blocks all API access for that user:
 
 ```powershell
-uv run python -m backend.manage_access user --user "alice@example.com" --inactive
-uv run python -m backend.manage_access user --user "alice@example.com" --active
+uv run python -m backend.manage_access user --user "<cognito-sub>" --inactive
+uv run python -m backend.manage_access user --user "<cognito-sub>" --active
 ```
 
 ### Disable or restore organization membership
 
 ```powershell
-uv run python -m backend.manage_access organization --user "alice@example.com" --organization-id 1 --inactive
-uv run python -m backend.manage_access organization --user "alice@example.com" --organization-id 1 --active
+uv run python -m backend.manage_access organization --user "<cognito-sub>" --organization-id 1 --inactive
+uv run python -m backend.manage_access organization --user "<cognito-sub>" --organization-id 1 --active
 ```
 
 The user must already have a membership in that organization.
@@ -223,8 +223,8 @@ The user must already have a membership in that organization.
 ### Disable or restore project membership
 
 ```powershell
-uv run python -m backend.manage_access project --user "alice@example.com" --project-id 1 --inactive
-uv run python -m backend.manage_access project --user "alice@example.com" --project-id 1 --active
+uv run python -m backend.manage_access project --user "<cognito-sub>" --project-id 1 --inactive
+uv run python -m backend.manage_access project --user "<cognito-sub>" --project-id 1 --active
 ```
 
 Restoring access requires an existing project membership. Disabling access creates an inactive membership row if needed; this also blocks project access inherited through an organization-admin role.
@@ -262,14 +262,14 @@ To roll back the most recent revision:
 uv run alembic downgrade -1
 ```
 
-Review a revision's `downgrade()` operation before rolling it back, since it may drop columns or data. The API also creates missing tables at startup; use Alembic to apply tracked schema revisions to an existing database.
+Review a revision's `downgrade()` operation before rolling it back, since it may drop columns or data. The API also creates missing tables at startup; use Alembic to apply tracked schema revisions to an existing database. The account identity migration removes the unique email constraint so different Cognito subjects can share an email profile value.
 
 ## Run backend tests
 
 Run from `backend/`:
 
 ```powershell
-uv run --with httpx pytest tests -v
+uv run --with httpx2 pytest tests -v
 ```
 
 The access tests use an isolated temporary SQLite database and dummy Cognito settings. They do not use the configured application database or real Cognito credentials.

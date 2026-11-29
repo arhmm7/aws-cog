@@ -41,7 +41,7 @@ SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False
 app = FastAPI(title="Workspace API", version="1.0.0")
 allowed_origins = [
     origin.strip()
-    for origin in os.getenv("CORS_ORIGINS", "http://localhost:3000").split(",")
+    for origin in os.getenv("CORS_ORIGINS", "http://127.0.0.1:3000").split(",")
     if origin.strip()
 ]
 app.add_middleware(
@@ -90,20 +90,10 @@ def cognito_profile(access_token: str, expected_sub: str) -> dict:
     return profile if isinstance(profile, dict) and profile.get("sub") == expected_sub else {}
 
 
-def transfer_memberships(db: Session, source: User, target: User) -> None:
-    for membership in list(source.memberships):
-        if db.get(OrganizationMembership, (target.id, membership.organization_id)) is None:
-            membership.user_id = target.id
-    for membership in list(source.project_memberships):
-        if db.get(ProjectMembership, (target.id, membership.project_id)) is None:
-            membership.user_id = target.id
-    db.delete(source)
-
-
 def current_user(
     claims: dict = Depends(verify_token), db: Session = Depends(get_db)
 ) -> User:
-    """Match Cognito's stable subject to a local user, creating them on first API use."""
+    """Match only Cognito's stable subject, creating a local user on first API use."""
     subject = claims.get("sub")
     if not isinstance(subject, str) or not subject:
         raise HTTPException(status_code=401, detail="Access token has no subject")
@@ -114,29 +104,18 @@ def current_user(
     name = profile.get("name") if isinstance(profile.get("name"), str) else None
 
     user = db.scalar(select(User).where(User.sub_id == subject))
-    email_user = db.scalar(select(User).where(User.email_address == email)) if email else None
-    preserve_existing_email = False
     if user is not None and not user.active:
         raise HTTPException(status_code=403, detail="User access is disabled")
-    if user is None and email_user is not None:
-        if not email_user.active:
-            raise HTTPException(status_code=403, detail="User access is disabled")
-        user = email_user
-        user.sub_id = subject
-    elif user is not None and email_user is not None and email_user.id != user.id:
-        if email_user.active:
-            transfer_memberships(db, email_user, user)
-        else:
-            preserve_existing_email = True
-
     if user is None:
         user = User(sub_id=subject)
         db.add(user)
-    if email and not preserve_existing_email:
+    # Profile fields are display metadata only. They never select an account or
+    # transfer access from another Cognito subject.
+    if email:
         user.email_address = email
-    if username and not preserve_existing_email:
+    if username:
         user.username = username
-    if name and not preserve_existing_email:
+    if name:
         user.name = name
     try:
         db.commit()
